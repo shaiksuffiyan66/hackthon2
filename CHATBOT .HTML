@@ -1,0 +1,397 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>AI Financial Tool</title>
+<style>
+  body {
+    font-family: Arial, sans-serif;
+    margin: 20px;
+    background: #f5f7fa;
+    color: #333;
+  }
+  h1, h2 {
+    text-align: center;
+    color: #0077cc;
+  }
+  form {
+    max-width: 500px;
+    margin: 0 auto 20px auto;
+    background: white;
+    padding: 20px;
+    border-radius: 8px;
+    box-shadow: 0 0 10px rgba(0,0,0,0.1);
+  }
+  input, select {
+    width: 100%;
+    padding: 8px;
+    margin-top: 6px;
+    margin-bottom: 14px;
+    border: 1px solid #ccc;
+    border-radius: 4px;
+  }
+  button {
+    background-color: #0077cc;
+    color: white;
+    padding: 10px;
+    border:none;
+    border-radius: 4px;
+    cursor: pointer;
+    width: 100%;
+    font-size: 16px;
+  }
+  button:hover {
+    background-color: #005fa3;
+  }
+  .expenses-list {
+    max-width: 700px;
+    margin: 20px auto;
+    background: white;
+    padding: 15px;
+    border-radius: 8px;
+    box-shadow: 0 0 10px rgba(0,0,0,0.1);
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+  }
+  th,td {
+    border-bottom: 1px solid #ddd;
+    padding: 10px;
+    text-align: left;
+  }
+  th {
+    background-color: #0077cc;
+    color: white;
+  }
+  .dashboard {
+    max-width: 700px;
+    margin: 30px auto;
+    background: white;
+    padding: 20px;
+    border-radius: 8px;
+    box-shadow: 0 0 12px rgba(0,0,0,0.15);
+  }
+  .alert {
+    padding: 10px;
+    margin: 15px auto;
+    max-width: 700px;
+    border-radius: 6px;
+    color: white;
+    font-weight: bold;
+  }
+  .alert-warning {
+    background-color: #f0ad4e;
+  }
+  .alert-danger {
+    background-color: #d9534f;
+  }
+  canvas {
+    max-width: 100%;
+  }
+</style>
+</head>
+<body>
+
+<h1>AI Financial Tool</h1>
+
+<form id="expenseForm">
+  <h2>Add Expense</h2>
+  <label for="desc">Description</label>
+  <input type="text" id="desc" name="desc" placeholder="e.g. Grocery shopping" required />
+
+  <label for="amount">Amount ($)</label>
+  <input type="number" id="amount" name="amount" min="0.01" step="0.01" placeholder="e.g. 45.60" required />
+
+  <label for="date">Date</label>
+  <input type="date" id="date" name="date" required />
+
+  <button type="submit">Add Expense</button>
+</form>
+
+<div class="expenses-list" id="expensesList">
+  <h2>Expenses</h2>
+  <table id="expenseTable">
+    <thead>
+      <tr>
+        <th>Date</th><th>Description</th><th>Category</th><th>Amount ($)</th>
+      </tr>
+    </thead>
+    <tbody></tbody>
+  </table>
+</div>
+
+<div class="dashboard" id="dashboard">
+  <h2>Dashboard</h2>
+  <div id="goalSetup">
+    <h3>Set Monthly Budget Goals</h3>
+    <form id="goalForm">
+      <label for="categorySelect">Category</label>
+      <select id="categorySelect" required>
+        <option value="">--Select Category--</option>
+        <option value="Groceries">Groceries</option>
+        <option value="Entertainment">Entertainment</option>
+        <option value="Bills">Bills</option>
+        <option value="Transport">Transport</option>
+        <option value="Eating Out">Eating Out</option>
+        <option value="Others">Others</option>
+      </select>
+      <label for="goalAmount">Monthly Budget ($)</label>
+      <input type="number" id="goalAmount" min="1" step="1" required />
+      <button type="submit">Set Goal</button>
+    </form>
+  </div>
+  <div id="goalsDisplay" style="margin-top:20px;"></div>
+  <div id="alerts"></div>
+  <canvas id="spendingChart" width="600" height="300"></canvas>
+</div>
+
+<script>
+  // Expense data structure: [{desc, amount, date, category}]
+  let expenses = [];
+  let goals = {};  // {category: amount}
+
+  const keywordsCategoryMap = {
+    groceries: 'Groceries',
+    supermarket: 'Groceries',
+    bill: 'Bills',
+    electricity: 'Bills',
+    water: 'Bills',
+    gas: 'Bills',
+    rent: 'Bills',
+    movie: 'Entertainment',
+    netflix: 'Entertainment',
+    cinema: 'Entertainment',
+    bus: 'Transport',
+    taxi: 'Transport',
+    uber: 'Transport',
+    train: 'Transport',
+    restaurant: 'Eating Out',
+    cafe: 'Eating Out',
+    eatery: 'Eating Out',
+    bar: 'Entertainment',
+  };
+
+  function categorizeExpense(description) {
+    const desc = description.toLowerCase();
+    for (const [keyword, category] of Object.entries(keywordsCategoryMap)) {
+      if (desc.includes(keyword)) {
+        return category;
+      }
+    }
+    return 'Others';
+  }
+
+  // Add expense event
+  document.getElementById('expenseForm').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const desc = e.target.desc.value.trim();
+    const amount = parseFloat(e.target.amount.value);
+    const date = e.target.date.value;
+
+    if (!desc || !amount || !date) return;
+
+    const category = categorizeExpense(desc);
+    expenses.push({desc, amount, date, category});
+    updateExpenseTable();
+    updateDashboard();
+    e.target.reset();
+  });
+
+  // Update expense table
+  function updateExpenseTable() {
+    const tbody = document.querySelector('#expenseTable tbody');
+    tbody.innerHTML = '';
+    expenses.sort((a,b) => new Date(b.date) - new Date(a.date));
+    expenses.forEach(({date, desc, category, amount}) => {
+      const tr = document.createElement('tr');
+      tr.innerHTML = `<td>${date}</td><td>${desc}</td><td>${category}</td><td>${amount.toFixed(2)}</td>`;
+      tbody.appendChild(tr);
+    });
+  }
+
+  // Set budget goals
+  document.getElementById('goalForm').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const cat = e.target.categorySelect.value;
+    const amt = parseFloat(e.target.goalAmount.value);
+    if (!cat || !amt || amt <= 0) return;
+    goals[cat] = amt;
+    updateGoalsDisplay();
+    updateDashboard();
+    e.target.reset();
+  });
+
+  // Display goals
+  function updateGoalsDisplay() {
+    const container = document.getElementById('goalsDisplay');
+    if (Object.keys(goals).length === 0) {
+      container.innerHTML = '<p>No budget goals set yet.</p>';
+      return;
+    }
+    let html = '<h3>Current Monthly Budget Goals</h3><ul>';
+    for (const [cat, amt] of Object.entries(goals)) {
+      html += `<li><strong>${cat}</strong>: $${amt.toFixed(2)}</li>`;
+    }
+    html += '</ul>';
+    container.innerHTML = html;
+  }
+
+  // Calculate spending by category this month
+  function spendingThisMonth() {
+    const now = new Date();
+    const month = now.getMonth();
+    const year = now.getFullYear();
+
+    const spending = {};
+    for (const expense of expenses) {
+      const d = new Date(expense.date);
+      if (d.getMonth() === month && d.getFullYear() === year) {
+        spending[expense.category] = (spending[expense.category] || 0) + expense.amount;
+      }
+    }
+    return spending;
+  }
+
+  // Predictive spending: simple linear projection based on days spent and average daily spend
+  function predictSpending() {
+    const now = new Date();
+    const day = now.getDate();
+    const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+
+    const spending = spendingThisMonth();
+    const predicted = {};
+    for (const [cat, amt] of Object.entries(spending)) {
+      const avgDaily = amt / day;
+      predicted[cat] = avgDaily * daysInMonth;
+    }
+    return predicted;
+  }
+
+  // Check budget alerts
+  function checkAlerts() {
+    const alertsDiv = document.getElementById('alerts');
+    alertsDiv.innerHTML = '';
+    const predicted = predictSpending();
+
+    for (const [cat, goalAmt] of Object.entries(goals)) {
+      const pred = predicted[cat] || 0;
+      if (pred >= goalAmt) {
+        const alertDiv = document.createElement('div');
+        alertDiv.classList.add('alert');
+        if (pred >= goalAmt * 1.1) {
+          alertDiv.classList.add('alert-danger');
+          alertDiv.textContent = `ALERT: Predicted overspending in ${cat}! Predicted: $${pred.toFixed(2)} > Budget: $${goalAmt.toFixed(2)}`;
+        } else {
+          alertDiv.classList.add('alert-warning');
+          alertDiv.textContent = `Warning: Spending in ${cat} is close to budget. Predicted: $${pred.toFixed(2)}`;
+        }
+        alertsDiv.appendChild(alertDiv);
+      }
+    }
+  }
+
+  // Dashboard chart - spending by category actual vs predicted
+  function drawChart() {
+    const canvas = document.getElementById('spendingChart');
+    const ctx = canvas.getContext('2d');
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    const spending = spendingThisMonth();
+    const predicted = predictSpending();
+
+    const categories = Object.keys({...spending, ...predicted, ...goals});
+    if (categories.length === 0) {
+      ctx.fillText('No data to display.', 20, 50);
+      return;
+    }
+
+    // Chart parameters
+    const padding = 50;
+    const chartWidth = canvas.width - 2 * padding;
+    const chartHeight = canvas.height - 2 * padding;
+
+    // Find max value for scaling
+    let maxVal = 0;
+    for (const cat of categories) {
+      const vals = [spending[cat] || 0, predicted[cat] || 0, goals[cat] || 0];
+      const localMax = Math.max(...vals);
+      if (localMax > maxVal) maxVal = localMax;
+    }
+    if (maxVal === 0) maxVal = 100;
+
+    // Draw axes
+    ctx.strokeStyle = '#333';
+    ctx.beginPath();
+    ctx.moveTo(padding, padding);
+    ctx.lineTo(padding, canvas.height - padding);
+    ctx.lineTo(canvas.width - padding, canvas.height - padding);
+    ctx.stroke();
+
+    // Draw bars
+    const barWidth = chartWidth / (categories.length * 4);
+    categories.forEach((cat, i) => {
+      const x = padding + i * 4 * barWidth;
+
+      // Actual spending - blue
+      const actualHeight = (spending[cat] || 0) / maxVal * chartHeight;
+      ctx.fillStyle = '#0077cc';
+      ctx.fillRect(x, canvas.height - padding - actualHeight, barWidth, actualHeight);
+
+      // Predicted spending - orange
+      const predHeight = (predicted[cat] || 0) / maxVal * chartHeight;
+      ctx.fillStyle = '#ff8c00';
+      ctx.fillRect(x + barWidth, canvas.height - padding - predHeight, barWidth, predHeight);
+
+      // Goal - green line
+      const goalHeight = (goals[cat] || 0) / maxVal * chartHeight;
+      ctx.strokeStyle = '#28a745';
+      ctx.beginPath();
+      ctx.moveTo(x, canvas.height - padding - goalHeight);
+      ctx.lineTo(x + 2 * barWidth, canvas.height - padding - goalHeight);
+      ctx.stroke();
+
+      // Labels
+      ctx.fillStyle = '#000';
+      ctx.font = '12px Arial';
+      ctx.fillText(cat, x, canvas.height - padding + 15);
+      ctx.fillText('Actual', x, canvas.height - padding + 30);
+      ctx.fillText('Predicted', x + barWidth, canvas.height - padding + 30);
+      ctx.fillText('Goal', x + barWidth*2, canvas.height - padding + 30);
+    });
+
+    // Legend
+    ctx.fillStyle = '#0077cc';
+    ctx.fillRect(canvas.width - 140, padding, 15, 15);
+    ctx.fillStyle = '#000';
+    ctx.fillText('Actual Spending', canvas.width - 120, padding + 12);
+
+    ctx.fillStyle = '#ff8c00';
+    ctx.fillRect(canvas.width - 140, padding + 20, 15, 15);
+    ctx.fillStyle = '#000';
+    ctx.fillText('Predicted Spending', canvas.width - 120, padding + 32);
+
+    ctx.strokeStyle = '#28a745';
+    ctx.beginPath();
+    ctx.moveTo(canvas.width - 140, padding + 50);
+    ctx.lineTo(canvas.width - 125, padding + 50);
+    ctx.stroke();
+    ctx.fillStyle = '#000';
+    ctx.fillText('Budget Goal', canvas.width - 120, padding + 54);
+  }
+
+  // Update dashboard display
+  function updateDashboard() {
+    updateGoalsDisplay();
+    checkAlerts();
+    drawChart();
+  }
+
+  // Initial load
+  updateDashboard();
+
+</script>
+
+</body>
+</html>
